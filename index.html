@@ -52,6 +52,15 @@
   <div class="stageBox">
     <div class="scroll" id="scroller"><canvas id="cv" width="1080" height="690"></canvas></div>
     <div class="hint" id="hint">点一节选中它 · 在选中节的图上拖动调位置 · 双指缩放</div>
+    <div id="gridSettings" style="display:none; margin-top:10px; border-top:0.5px solid #e5e5ea; padding-top:6px">
+      <div class="rowItem"><span>列间距</span><input type="range" id="colGap" min="0" max="180" value="64"></div>
+      <div class="rowItem"><span>行距</span><input type="range" id="rowGap" min="0" max="180" value="64"></div>
+      <div class="rowItem"><span>海报比例</span><span class="val" id="ratioVal">原始</span></div>
+      <div class="rowItem" style="gap:8px; flex-wrap:wrap; justify-content:flex-start" id="ratioRow">
+        <button data-r="auto" class="rbtn on">原始</button><button data-r="1:1" class="rbtn">1:1</button><button data-r="3:4" class="rbtn">3:4</button><button data-r="4:5" class="rbtn">4:5</button><button data-r="9:16" class="rbtn">9:16</button><button data-r="16:9" class="rbtn">16:9</button>
+      </div>
+      <div class="hint">海报为白底，方队补满 18 格（空位是空白底链）</div>
+    </div>
   </div>
   <div id="status"></div>
 
@@ -67,16 +76,6 @@
   <div class="group">
     <div class="rowItem"><span>移动这一节</span><span><button id="mvL">← 左移</button>&nbsp;&nbsp;<button id="mvR">右移 →</button></span></div>
     <div class="rowItem"><span>删除这一节</span><button class="danger" id="del">删除</button></div>
-  </div>
-
-  <div class="group" id="gridSettings" style="display:none">
-    <div class="rowItem"><span>方队列间距</span><input type="range" id="colGap" min="0" max="180" value="64"></div>
-    <div class="rowItem"><span>方队行距</span><input type="range" id="rowGap" min="0" max="180" value="64"></div>
-    <div class="rowItem"><span>海报导出比例</span><span class="val" id="ratioVal">原始</span></div>
-    <div class="rowItem" style="gap:8px; flex-wrap:wrap; justify-content:flex-start" id="ratioRow">
-      <button data-r="auto" class="rbtn on">原始</button><button data-r="1:1" class="rbtn">1:1</button><button data-r="3:4" class="rbtn">3:4</button><button data-r="4:5" class="rbtn">4:5</button><button data-r="9:16" class="rbtn">9:16</button><button data-r="16:9" class="rbtn">16:9</button>
-    </div>
-    <div class="rowItem"><span style="color:#8e8e93; font-size:13px">海报为白底，方队补满 18 格（空位是空白底链）</span></div>
   </div>
 
   <div class="foot">预览为合成效果图，用于确认图案搭配与位置；实际印制以实物为准。</div>
@@ -188,7 +187,7 @@ function draw(){
     cv.style.width='100%'; cv.style.height='auto';
     ctx.clearRect(0,0,cv.width,cv.height);
     size=renderGrid(ctx, true, true);
-    document.getElementById('hint').textContent='方队共 18 格 · 点实链选中传图 · 点虚线格直接加到那一节';
+    document.getElementById('hint').textContent='点格子选中 · 在格子里拖动调图 · 双指缩放图片 · 点虚线格加节';
   }
   document.getElementById('selInfo').textContent='第 '+(sel+1)+' 节'+(links[sel].img?'':'（空白）');
   document.getElementById('countInfo').textContent=links.length+' / 18 节';
@@ -293,9 +292,12 @@ cv.addEventListener('pointerdown', e=>{
     if(c<0||c>=COLS||r<0||r>=Math.ceil(MAXN/COLS)) return;
     if(p.x%(CELLW+colGap)>CELLW || p.y%(LH+rowGap)>LH) return;
     const idx=r*COLS+c; if(idx>=MAXN) return;
-    if(idx<links.length){ sel=idx; }
-    else { while(links.length<=idx) links.push({img:null,scale:1,dx:0,dy:0}); sel=idx; cache.clear(); }
-    draw(); return;
+    pointers.set(e.pointerId,p);
+    if(pointers.size===2){ const v=[...pointers.values()]; pinchD=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y); gPan=null; cv.setPointerCapture(e.pointerId); return; }
+    if(idx<links.length){ sel=idx; gPan={idx, x:p.x, y:p.y, dx:links[idx].dx, dy:links[idx].dy, moved:false, ghost:false}; draw(); }
+    else { gPan={idx, ghost:true, moved:false}; }
+    cv.setPointerCapture(e.pointerId);
+    return;
   }
   pointers.set(e.pointerId,p);
   const i=Math.max(0, Math.min(links.length-1, Math.floor(p.x/PITCH)));
@@ -303,7 +305,23 @@ cv.addEventListener('pointerdown', e=>{
   if(pointers.size===2){ const v=[...pointers.values()]; pinchD=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y); }
   cv.setPointerCapture(e.pointerId);
 });
+let gPan=null;
 cv.addEventListener('pointermove', e=>{
+  if(mode==='grid'){
+    if(!pointers.has(e.pointerId)) return;
+    const prev=pointers.get(e.pointerId), now=toCv(e); pointers.set(e.pointerId, now);
+    if(pointers.size===2){
+      const v=[...pointers.values()]; const d=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y);
+      if(pinchD>0 && links[sel].img){ links[sel].scale=Math.min(3,Math.max(1,links[sel].scale*d/pinchD)); cache.clear(); draw(); }
+      pinchD=d; return;
+    }
+    if(gPan && !gPan.ghost && links[gPan.idx].img){
+      const ddx=now.x-gPan.x, ddy=now.y-gPan.y;
+      if(Math.abs(ddx)+Math.abs(ddy)>4) gPan.moved=true;
+      if(gPan.moved){ links[gPan.idx].dx=gPan.dx+ddx; links[gPan.idx].dy=gPan.dy+ddy; cache.clear(); draw(); }
+    }
+    return;
+  }
   if(mode!=='chain'||!pointers.has(e.pointerId)) return;
   const prev=pointers.get(e.pointerId), now=toCv(e); pointers.set(e.pointerId, now);
   if(pointers.size===1 && links[sel].img){ links[sel].dx+=now.x-prev.x; links[sel].dy+=now.y-prev.y; cache.clear(); draw(); }
@@ -311,8 +329,16 @@ cv.addEventListener('pointermove', e=>{
     if(pinchD>0 && links[sel].img){ links[sel].scale=Math.min(3,Math.max(1,links[sel].scale*d/pinchD)); cache.clear(); draw(); }
     pinchD=d; }
 });
-const endP=e=>{ pointers.delete(e.pointerId); };
-cv.addEventListener('pointerup',endP); cv.addEventListener('pointercancel',endP);
+cv.addEventListener('pointerup', e=>{
+  if(mode==='grid' && gPan && gPan.ghost && !gPan.moved){
+    const idx=gPan.idx;
+    while(links.length<=idx) links.push({img:null,scale:1,dx:0,dy:0});
+    sel=idx; cache.clear(); draw();
+  }
+  if(mode==='grid') gPan=null;
+  pointers.delete(e.pointerId);
+});
+cv.addEventListener('pointercancel', e=>{ pointers.delete(e.pointerId); if(mode==='grid') gPan=null; });
 
 function onLoad(img, src){ return new Promise(res=>{ img.onload=()=>res(); img.src=src; }); }
 (async()=>{
