@@ -15,7 +15,7 @@
   .seg button.on { background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.18); }
   .stageBox { margin-top:12px; background:#fff; border-radius:20px; padding:16px 10px 10px; box-shadow:0 4px 24px rgba(0,0,0,.06); }
   .scroll { overflow:auto; -webkit-overflow-scrolling:touch; }
-  canvas { display:block; touch-action:none; }
+  canvas { display:block; }
   .hint { font-size:12px; color:#8e8e93; text-align:center; margin-top:8px; }
   .group { margin-top:16px; background:#fff; border-radius:16px; overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,.04); }
   .rowItem { display:flex; align-items:center; justify-content:space-between; padding:13px 16px; font-size:16px; }
@@ -51,7 +51,7 @@
 
   <div class="stageBox">
     <div class="scroll" id="scroller"><canvas id="cv" width="1080" height="690"></canvas></div>
-    <div class="hint" id="hint">点一节选中它 · 在选中节的图上拖动调位置 · 双指缩放</div>
+    <div class="hint" id="hint">左右拖动看其他节 · 点一节选中 · 图案缩放用下面的滑杆调</div>
     <div id="gridSettings" style="display:none; margin-top:10px; border-top:0.5px solid #e5e5ea; padding-top:6px">
       <div class="rowItem"><span>列间距</span><input type="range" id="colGap" min="0" max="180" value="64"></div>
       <div class="rowItem"><span>行距</span><input type="range" id="rowGap" min="0" max="180" value="64"></div>
@@ -180,14 +180,14 @@ function draw(){
     cv.style.height='200px'; cv.style.width='auto';
     ctx.clearRect(0,0,cv.width,cv.height);
     size=renderChain(ctx, true);
-    document.getElementById('hint').textContent='点一节选中它 · 在选中节的图上拖动调位置 · 双指缩放';
+    document.getElementById('hint').textContent='左右拖动看其他节 · 点一节选中 · 图案缩放用下面的滑杆调';
   } else {
     const rows=Math.ceil(MAXN/COLS);
     cv.width=COLS*CELLW+(COLS-1)*colGap; cv.height=rows*LH+(rows-1)*rowGap;
     cv.style.width='100%'; cv.style.height='auto';
     ctx.clearRect(0,0,cv.width,cv.height);
     size=renderGrid(ctx, true, true);
-    document.getElementById('hint').textContent='点格子选中 · 在格子里拖动调图 · 双指缩放图片 · 点虚线格加节';
+    document.getElementById('hint').textContent='点格子选中传图 · 点虚线格加节 · 图案缩放用下面的滑杆调';
   }
   document.getElementById('selInfo').textContent='第 '+(sel+1)+' 节'+(links[sel].img?'':'（空白）');
   document.getElementById('countInfo').textContent=links.length+' / 18 节';
@@ -282,63 +282,22 @@ document.getElementById('expOne').addEventListener('click', ()=>{
 });
 function dl(b, name){ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 
-// pointer: chain mode = select + pan/pinch image; grid mode = tap to select/add
-const pointers=new Map(); let pinchD=0;
+// preview interaction: drag scrolls the view (native), tap/click selects only.
 function toCv(e){ const r=cv.getBoundingClientRect(); return { x:(e.clientX-r.left)*cv.width/r.width, y:(e.clientY-r.top)*cv.height/r.height }; }
-cv.addEventListener('pointerdown', e=>{
+cv.addEventListener('click', e=>{
   const p=toCv(e);
-  if(mode==='grid'){
-    const c=Math.floor(p.x/(CELLW+colGap)), r=Math.floor(p.y/(LH+rowGap));
-    if(c<0||c>=COLS||r<0||r>=Math.ceil(MAXN/COLS)) return;
-    if(p.x%(CELLW+colGap)>CELLW || p.y%(LH+rowGap)>LH) return;
-    const idx=r*COLS+c; if(idx>=MAXN) return;
-    pointers.set(e.pointerId,p);
-    if(pointers.size===2){ const v=[...pointers.values()]; pinchD=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y); gPan=null; cv.setPointerCapture(e.pointerId); return; }
-    if(idx<links.length){ sel=idx; gPan={idx, x:p.x, y:p.y, dx:links[idx].dx, dy:links[idx].dy, moved:false, ghost:false}; draw(); }
-    else { gPan={idx, ghost:true, moved:false}; }
-    cv.setPointerCapture(e.pointerId);
-    return;
+  if(mode==='chain'){
+    sel=Math.max(0, Math.min(links.length-1, Math.floor(p.x/PITCH)));
+    draw(); return;
   }
-  pointers.set(e.pointerId,p);
-  const i=Math.max(0, Math.min(links.length-1, Math.floor(p.x/PITCH)));
-  if(i!==sel){ sel=i; draw(); }
-  if(pointers.size===2){ const v=[...pointers.values()]; pinchD=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y); }
-  cv.setPointerCapture(e.pointerId);
+  const c=Math.floor(p.x/(CELLW+colGap)), r=Math.floor(p.y/(LH+rowGap));
+  if(c<0||c>=COLS||r<0||r>=Math.ceil(MAXN/COLS)) return;
+  if(p.x%(CELLW+colGap)>CELLW || p.y%(LH+rowGap)>LH) return;
+  const idx=r*COLS+c; if(idx>=MAXN) return;
+  if(idx<links.length){ sel=idx; }
+  else { while(links.length<=idx) links.push({img:null,scale:1,dx:0,dy:0}); sel=idx; cache.clear(); }
+  draw();
 });
-let gPan=null;
-cv.addEventListener('pointermove', e=>{
-  if(mode==='grid'){
-    if(!pointers.has(e.pointerId)) return;
-    const prev=pointers.get(e.pointerId), now=toCv(e); pointers.set(e.pointerId, now);
-    if(pointers.size===2){
-      const v=[...pointers.values()]; const d=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y);
-      if(pinchD>0 && links[sel].img){ links[sel].scale=Math.min(3,Math.max(1,links[sel].scale*d/pinchD)); cache.clear(); draw(); }
-      pinchD=d; return;
-    }
-    if(gPan && !gPan.ghost && links[gPan.idx].img){
-      const ddx=now.x-gPan.x, ddy=now.y-gPan.y;
-      if(Math.abs(ddx)+Math.abs(ddy)>4) gPan.moved=true;
-      if(gPan.moved){ links[gPan.idx].dx=gPan.dx+ddx; links[gPan.idx].dy=gPan.dy+ddy; cache.clear(); draw(); }
-    }
-    return;
-  }
-  if(mode!=='chain'||!pointers.has(e.pointerId)) return;
-  const prev=pointers.get(e.pointerId), now=toCv(e); pointers.set(e.pointerId, now);
-  if(pointers.size===1 && links[sel].img){ links[sel].dx+=now.x-prev.x; links[sel].dy+=now.y-prev.y; cache.clear(); draw(); }
-  else if(pointers.size===2){ const v=[...pointers.values()]; const d=Math.hypot(v[0].x-v[1].x, v[0].y-v[1].y);
-    if(pinchD>0 && links[sel].img){ links[sel].scale=Math.min(3,Math.max(1,links[sel].scale*d/pinchD)); cache.clear(); draw(); }
-    pinchD=d; }
-});
-cv.addEventListener('pointerup', e=>{
-  if(mode==='grid' && gPan && gPan.ghost && !gPan.moved){
-    const idx=gPan.idx;
-    while(links.length<=idx) links.push({img:null,scale:1,dx:0,dy:0});
-    sel=idx; cache.clear(); draw();
-  }
-  if(mode==='grid') gPan=null;
-  pointers.delete(e.pointerId);
-});
-cv.addEventListener('pointercancel', e=>{ pointers.delete(e.pointerId); if(mode==='grid') gPan=null; });
 
 function onLoad(img, src){ return new Promise(res=>{ img.onload=()=>res(); img.src=src; }); }
 (async()=>{
