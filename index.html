@@ -122,17 +122,17 @@ function getLinkCanvas(i){
   if(!cache.has(key)) cache.set(key, linkCanvas(links[i]));
   return cache.get(key);
 }
-function chainWidth(){ return PITCH*(links.length-1)+LW; }
+function chainWidth(){ return PITCH*(links.length-1)+781; }
 function draw(){
   if(ready<3) return;
   cv.width=chainWidth(); cv.height=LH;
   ctx.clearRect(0,0,cv.width,cv.height);
-  for(let i=0;i<links.length;i++) ctx.drawImage(getLinkCanvas(i), i*PITCH, 0);
+  for(let i=0;i<links.length;i++) ctx.drawImage(getLinkCanvas(i), i*PITCH-92, 0);
   // selection outline
   const ox=sel*PITCH;
   ctx.save();
   ctx.strokeStyle='#007aff'; ctx.lineWidth=7;
-  rr(ctx, ox+92, 100, 873-92, 632-100, 20); ctx.stroke();
+  rr(ctx, ox, 100, 781, 632-100, 20); ctx.stroke();
   ctx.restore();
   document.getElementById('selInfo').textContent='第 '+(sel+1)+' 节'+(links[sel].img?'':'（空白）');
   document.getElementById('countInfo').textContent=links.length+' / 18 节';
@@ -171,8 +171,8 @@ document.getElementById('mvL').addEventListener('click', ()=>{ if(sel>0){ [links
 document.getElementById('mvR').addEventListener('click', ()=>{ if(sel<links.length-1){ [links[sel+1],links[sel]]=[links[sel],links[sel+1]]; sel++; cache.clear(); draw(); } });
 document.getElementById('exp').addEventListener('click', ()=>{
   const out=document.createElement('canvas'); out.width=chainWidth(); out.height=LH;
-  const o=out.getContext('2d'); o.fillStyle='#ffffff'; o.fillRect(0,0,out.width,out.height);
-  for(let i=0;i<links.length;i++) o.drawImage(getLinkCanvas(i), i*PITCH, 0);
+  const o=out.getContext('2d');
+  for(let i=0;i<links.length;i++) o.drawImage(getLinkCanvas(i), i*PITCH-92, 0);
   out.toBlob(b=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='bracelet-chain.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); },'image/png');
 });
 // touch: tap to select, drag to pan selected image, pinch to scale it
