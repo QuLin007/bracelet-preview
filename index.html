@@ -260,9 +260,11 @@ document.getElementById('exp').addEventListener('click', ()=>{
       const pad=Math.round(Math.max(gw,gh)*0.05);
       let W=gw+2*pad, H=Math.round(W*rh/rw);
       if(H<gh+2*pad){ H=gh+2*pad; W=Math.round(H*rw/rh); }
-      out.width=W; out.height=H;
-      o.fillStyle='#ffffff'; o.fillRect(0,0,W,H);
-      o.drawImage(g, Math.round((W-gw)/2), Math.round((H-gh)/2));
+      // cap poster long edge at 3000px so the file stays shareable
+      const k=Math.min(1, 3000/Math.max(W,H));
+      out.width=Math.round(W*k); out.height=Math.round(H*k);
+      o.fillStyle='#ffffff'; o.fillRect(0,0,out.width,out.height);
+      o.drawImage(g, Math.round((W-gw)/2)*k, Math.round((H-gh)/2)*k, gw*k, gh*k);
       out.toBlob(b=>dl(b,'bracelet-poster-'+posterRatio.replace(':','x')+'.png'),'image/png');
     }
   }
